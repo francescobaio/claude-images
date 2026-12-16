@@ -13,6 +13,12 @@ export const SHOW_TOOL = 'mcp__images__show_image'
 
 export const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|tiff?|heic|heif)$/i
 
+/** A PDF, which is shown by its first page. */
+export const PDF_FILE = /\.pdf$/i
+
+/** Whether /image and show_image take the file: an image, or a PDF. */
+export const isShown = (path: string) => IMAGE_FILE.test(path) || PDF_FILE.test(path)
+
 const inline = (block: Block): Source | undefined => {
   if (block.type !== 'image') return undefined
   const source = (block.source ?? {}) as ImageSource
@@ -110,7 +116,9 @@ export const historyIndex = (messages: readonly ApiMessage[], cwd: string, home?
         const input = (block.input ?? {}) as { files?: unknown; path?: unknown }
         const files = block.name === SHOW_TOOL ? [input.path] : input.files
         const paths = Array.isArray(files) ? files.filter((file): file is string => typeof file === 'string') : []
-        add(String(block.id), paths.filter(path => IMAGE_FILE.test(path)).map(path => ({ path: absolute(path, cwd, home) })))
+        // show_image shows a PDF too; a PDF sent with SendUserFile is no image, and is not drawn.
+        const taken = paths.filter(path => (block.name === SHOW_TOOL ? isShown(path) : IMAGE_FILE.test(path)))
+        add(String(block.id), taken.map(path => ({ path: absolute(path, cwd, home) })))
       }
     }
   }

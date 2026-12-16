@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { SHOW_TOOL, absolute, drawsPictures, historyIndex, imagesOf, rowKey, sentImages, typedPath } from './sources'
+import { SHOW_TOOL, absolute, drawsPictures, historyIndex, imagesOf, isShown, rowKey, sentImages, typedPath } from './sources'
 
 const png = (data: string) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data } })
 
@@ -108,6 +108,23 @@ describe('historyIndex', () => {
 
     expect(historyIndex(shown, '/work', '/home/me').get('toolu_show')).toEqual([{ path: '/home/me/plots/a.png' }])
   })
+
+  test('finds a PDF a show_image call showed, and leaves one sent with SendUserFile, which is no image', () => {
+    const calls = [
+      {
+        role: 'assistant' as const,
+        content: [
+          { type: 'tool_use', id: 'toolu_show', name: SHOW_TOOL, input: { path: 'paper/figure.pdf' } },
+          { type: 'tool_use', id: 'toolu_send', name: 'SendUserFile', input: { files: ['/abs/report.pdf'] } },
+        ],
+      },
+    ]
+
+    const index = historyIndex(calls, '/work')
+
+    expect(index.get('toolu_show')).toEqual([{ path: '/work/paper/figure.pdf' }])
+    expect(index.get('toolu_send')).toBeUndefined()
+  })
 })
 
 describe('absolute', () => {
@@ -140,6 +157,19 @@ describe('typedPath', () => {
 
   test('leaves a plain path as it is, spaces and all', () => {
     expect(typedPath('/work/a shot.png')).toBe('/work/a shot.png')
+  })
+})
+
+describe('isShown', () => {
+  test('takes an image file or a PDF, whatever the case of its extension', () => {
+    expect(isShown('/work/shot.png')).toBe(true)
+    expect(isShown('/work/figure.pdf')).toBe(true)
+    expect(isShown('/work/FIGURE.PDF')).toBe(true)
+  })
+
+  test('takes no other file', () => {
+    expect(isShown('/work/notes.svg')).toBe(false)
+    expect(isShown('/work/pdf')).toBe(false)
   })
 })
 

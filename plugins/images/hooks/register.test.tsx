@@ -589,6 +589,17 @@ test('/image takes a path in quotes, or with a backslash before its spaces, as a
   expect(runs.find(run => run.argv[0] === 'magick')?.argv).toContain('/work/a shot.png')
 })
 
+test('/image with the path of a PDF opens its first page in the lightbox', async ($, on) => {
+  const runs = world(on, { terminal: 'ghostty' })
+
+  const answer = await runImage($, 'paper/figure.pdf')
+  const ui = await mountLightbox($)
+
+  expect(JSON.stringify(answer)).toMatch(/paper\/figure\.pdf is image 1, open in the lightbox/)
+  expect(runs.some(run => run.argv[0] === 'magick' && run.argv.some(arg => arg.endsWith('/paper/figure.pdf[0]')))).toBe(true)
+  expect(await header(ui)).toMatch(/^image 1 of 1/)
+})
+
 test('/image with a path nothing can decode says so, and opens nothing', async ($, on) => {
   world(on, { hasMagick: false, canDecode: false })
 
@@ -986,6 +997,43 @@ test('show_image takes a path under ~, the home directory', async ($, on) => {
 
   expect(ran.result).toBe('Shown to the person as image 1 (2×2), under this call. /image 1 opens it.')
   expect(runs.find(run => run.argv[0] === 'magick')?.argv).toContain('/home/me/plots/a.png')
+})
+
+test('show_image shows a PDF by its first page, read alone and drawn on white paper', async ($, on) => {
+  const runs = world(on)
+
+  const ran = await $.tool.run({ tool: SHOW_TOOL, tool_use_id: 'toolu_show', path: '/work/figure.pdf' })
+  const ui = await showRow($, 'toolu_show')
+
+  expect(ran.result).toBe('Shown to the person as image 1 (2×2), under this call. /image 1 opens it.')
+  expect(await ui.find({ type: 'Raster' })).toBeDefined()
+  const magick = runs.find(run => run.argv[0] === 'magick')?.argv ?? []
+  expect(magick.slice(1, 4)).toEqual(['-density', '200', '/work/figure.pdf[0]'])
+  expect(magick.slice(4, 9)).toEqual(['-background', 'white', '-alpha', 'remove', '-alpha'])
+})
+
+test('without ImageMagick, sips draws the PDF page as a JPEG, which has white paper, and decodes that', async ($, on) => {
+  const runs = world(on, { hasMagick: false })
+
+  const ran = await $.tool.run({ tool: SHOW_TOOL, tool_use_id: 'toolu_show', path: '/work/figure.pdf' })
+
+  expect(ran.result).toMatch(/^Shown to the person as image 1/)
+  const sips = runs.filter(run => run.argv[0] === '/usr/bin/sips').map(run => run.argv)
+  const page = sips[0]?.at(-1)
+  expect(page).toMatch(/\/claude-images\/[0-9a-f]+\.page\.jpg$/)
+  expect(sips[0]).toEqual(['/usr/bin/sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', 'best', '-Z', '2000', '/work/figure.pdf', '--out', page])
+  // The size, the PNG and the pixel copy all come from the page as drawn.
+  expect(sips.slice(1).every(argv => argv.includes(String(page)))).toBe(true)
+  expect(sips).toHaveLength(4)
+  expect(removed).toEqual([page])
+})
+
+test('an image file is read as before, with no density and no white laid under it', async ($, on) => {
+  const runs = world(on)
+
+  await $.tool.run({ tool: SHOW_TOOL, tool_use_id: 'toolu_show', path: '/work/shot.png' })
+
+  expect(runs.find(run => run.argv[0] === 'magick')?.argv.slice(0, 3)).toEqual(['magick', '/work/shot.png', '-delete'])
 })
 
 test('show_image refuses a file that is no image, and decodes nothing', async ($, on) => {

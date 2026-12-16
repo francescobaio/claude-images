@@ -15,7 +15,7 @@ A Claude Code mod that draws images in the terminal transcript, under the row th
 - **Real pixels** in kitty, Ghostty and Rex, including inside tmux and over ssh.
 - **Block symbols everywhere else:** each cell picks the closest of 24 block glyphs and two colours, so shapes and colour survive in any truecolor terminal.
 - **Claude knows you see them.** A line in the system prompt says the images are drawn for you, so Claude refers to them by number instead of saying it can't show one.
-- **Claude can show you a file.** The `show_image` tool draws an image file under its call without Claude reading it, so the picture costs no context.
+- **Claude can show you a file.** The `show_image` tool draws an image file, or the first page of a PDF, under its call without Claude reading it, so the picture costs no context.
 - **A lightbox:** `/image N`, or a click on a caption, opens a picture big. Step through the conversation's pictures, zoom toward the pointer with the wheel or trackpad, drag to pan.
 
 Without it, Claude Code shows only this:
@@ -54,11 +54,11 @@ Update with `claude plugin update images@claude-images`, then restart Claude Cod
 ### Needs
 
 - **Claude Code 2.1.333 or later.** Older versions lack the key and file hooks the mod uses. CI tests 2.1.333 and the latest release.
-- **ImageMagick 7 (`magick`)** to decode. On macOS the built-in `sips` stands in when it's missing. On Ubuntu, the `imagemagick` package is version 6, which has no `magick`: use the official AppImage from the ImageMagick releases, extracted with `--appimage-extract` so it needs no FUSE.
+- **ImageMagick 7 (`magick`)** to decode. On macOS the built-in `sips` stands in when it's missing. For a PDF, ImageMagick needs Ghostscript; on macOS `sips` draws the page when ImageMagick can't. On Ubuntu, the `imagemagick` package is version 6, which has no `magick`: use the official AppImage from the ImageMagick releases, extracted with `--appimage-extract` so it needs no FUSE.
 
 ## The lightbox
 
-`/image 3` opens image 3, `/image` the latest, `/image plots/loss.png` an image file, and `/image list` lists them. A click on a picture's caption opens it too. A path is read as a shell would read it: it may start with `~`, sit in quotes, or have a backslash before each space.
+`/image 3` opens image 3, `/image` the latest, `/image plots/loss.png` an image file, `/image paper/figure.pdf` the first page of a PDF, and `/image list` lists them. A click on a picture's caption opens it too. A path is read as a shell would read it: it may start with `~`, sit in quotes, or have a backslash before each space.
 
 The lightbox holds the keyboard while it is open. `ctrl+x` then `tab` hands the keyboard to the prompt and back, with the lightbox left open.
 
@@ -114,6 +114,7 @@ Warp draws kitty images sent inline, but not the Unicode placeholders `Image` re
 The mod reads the conversation's images, decodes them and draws them. It makes no network or model calls. In a terminal session it adds one section to the system prompt (that you see the images, and how they are numbered) and offers Claude one tool, `show_image`, which takes the path of an image file. It runs these programs:
 
 - `magick` to decode a picture to a PNG and a 480-pixel RGBA copy, or on macOS without ImageMagick, `/usr/bin/sips` and `/usr/bin/base64`
+- for a PDF, the same `magick` on its first page alone (`file.pdf[0]`, which ImageMagick draws through Ghostscript), or `/usr/bin/sips`, which draws the page to a JPEG first
 - `sh -c 'base64 -d >"$1"'` to write a pasted image to a file first, since ImageMagick 7.1.2 and later refuse a data URI on stdin
 - `mkdir -p -m 700`, `chmod 700` and `find <cache> -type f -mtime +7 -delete` for its cache in `$TMPDIR/claude-images`, which only you can read
 - `magick -version`, once, to know whether ImageMagick is installed

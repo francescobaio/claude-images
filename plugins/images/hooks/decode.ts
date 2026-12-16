@@ -2,6 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { decodeBmp } from './bmp'
 import type { Pixels } from './raster'
+import { PDF_FILE } from './sources'
 import type { Source } from './sources'
 
 /** A picture decoded to disk: a full-size PNG and a small pixel copy for cells. */
@@ -24,6 +25,15 @@ export type Picture = Decoded & { n: number }
 export const CELL_SOURCE = '480'
 
 export const DECODE_TIMEOUT_MS = 20_000
+
+// A PDF is shown by its first page. ImageMagick draws it at this many pixels
+// an inch, since its own 72 leave small print unreadable; sips at most this
+// many pixels a side.
+const PAGE_DENSITY = '200'
+
+const PAGE_PIXELS = '2000'
+
+const isPage = (source: Source) => 'path' in source && PDF_FILE.test(source.path)
 
 const MAX_DECODES = 3
 
@@ -119,8 +129,12 @@ async function withMagick($: EngineInterface, base: string, source: Source): Pro
   if ('data' in source && (await run($, ['sh', '-c', 'base64 -d >"$1"', 'sh', input], source.data)) === undefined) {
     return undefined
   }
+  // A PDF's first page is read alone, since every page named is drawn before
+  // -delete drops the rest, and on white paper, since a page has no
+  // background of its own and dark print is lost on a dark terminal.
+  const read = isPage(source) ? ['-density', PAGE_DENSITY, `${input}[0]`, '-background', 'white', '-alpha', 'remove', '-alpha', 'off'] : [input]
   const argv = [
-    'magick', input, '-delete', '1--1', '-auto-orient',
+    'magick', ...read, '-delete', '1--1', '-auto-orient',
     '-print', '%w %h ', '-write', `png:${base}.png`,
     '-resize', `${CELL_SOURCE}x${CELL_SOURCE}>`, '-depth', '8', '-write', `rgba:${base}.rgba`,
     '-format', '%w %h', 'info:',
@@ -142,13 +156,22 @@ async function withMagick($: EngineInterface, base: string, source: Source): Pro
 
 /** Decodes with macOS's own sips: a PNG of the whole picture, and a BMP at most 480 across. */
 async function withSips($: EngineInterface, base: string, source: Source): Promise<Decoded | undefined> {
-  const input = 'data' in source ? `${base}.src` : source.path
+  let input = 'data' in source ? `${base}.src` : source.path
   if ('data' in source && (await run($, ['/usr/bin/base64', '-D', '-o', input], source.data)) === undefined) {
     return undefined
+  }
+  // sips draws a PDF's first page at the size asked for, and as a JPEG it has
+  // the white paper its PNG of a page lacks. The rest is decoded from that.
+  const page = isPage(source) ? `${base}.page.jpg` : undefined
+  if (page !== undefined) {
+    const drawn = await run($, ['/usr/bin/sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', 'best', '-Z', PAGE_PIXELS, input, '--out', page])
+    if (drawn === undefined) return undefined
+    input = page
   }
   const size = await run($, ['/usr/bin/sips', '-g', 'pixelWidth', '-g', 'pixelHeight', input])
   const png = await run($, ['/usr/bin/sips', '-s', 'format', 'png', input, '--out', `${base}.png`])
   const bmp = await run($, ['/usr/bin/sips', '-s', 'format', 'bmp', '-Z', CELL_SOURCE, input, '--out', `${base}.bmp`])
+  if (page !== undefined) await $.fs.remove(page).catch(() => undefined)
   if (size === undefined || png === undefined || bmp === undefined) return undefined
 
   const pixels = await readPixels($, `${base}.bmp`, 'bmp', 0, 0)

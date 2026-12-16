@@ -6,7 +6,7 @@ import type { Settings } from './draw'
 import { LIGHTBOX, clientMessage, drawLightbox, lightboxClosed, openLightbox, takeKey, wheel } from './pane'
 import type { PadMessage } from './pad'
 import { withPictures } from './rows'
-import { IMAGE_FILE, SHOW_TOOL, absolute, imagesOf, rowKey, sentImages, typedPath } from './sources'
+import { SHOW_TOOL, absolute, imagesOf, isShown, rowKey, sentImages, typedPath } from './sources'
 import type { Found } from './sources'
 import type { TapMessage } from './tap'
 
@@ -41,7 +41,7 @@ async function answerImage($: EngineInterface, args: string) {
 
   // A file, by its path: shown in the lightbox and numbered like the rest.
   const file = typedPath(given)
-  if (IMAGE_FILE.test(file)) {
+  if (isShown(file)) {
     const path = await whole($, file)
     const key = `file:${path}`
     await remember($, key, [{ path }])
@@ -71,7 +71,7 @@ export const register: Register = (on, options) => {
     forgetHistory()
     await $.command.register({
       name: 'image',
-      description: 'Open an image of this conversation in a lightbox (/image 3, or /image for the latest), open an image file (/image shot.png), or list them (/image list)',
+      description: 'Open an image of this conversation in a lightbox (/image 3, or /image for the latest), open an image file or the first page of a PDF (/image shot.png), or list them (/image list)',
       argumentHint: '[number|path|last|list]',
     })
     // Decodes are named by content, so a week-old one is only ever a leftover.
@@ -82,7 +82,7 @@ export const register: Register = (on, options) => {
       await $.tool.register({
         name: 'show_image',
         description:
-          'Shows the person an image file (png, jpg, gif, webp, bmp, tiff, heic): it is drawn in the transcript under this call, numbered, and /image <number> opens it larger. Use it for a plot, a screenshot or a result they should look at; for several files, call it once for each. You do not see the picture; to look at it yourself, read the file instead.',
+          'Shows the person an image file (png, jpg, gif, webp, bmp, tiff, heic) or the first page of a PDF: it is drawn in the transcript under this call, numbered, and /image <number> opens it larger. Use it for a plot, a screenshot or a result they should look at; for several files, call it once for each. You do not see the picture; to look at it yourself, read the file instead.',
         inputSchema: {
           type: 'object',
           properties: { path: { type: 'string', description: 'The image file, absolute or relative to the working directory.' } },
@@ -105,7 +105,7 @@ export const register: Register = (on, options) => {
 
   on('tool.run', { tool: SHOW_TOOL }, async ($, e) => {
     const given = (e as { path?: unknown }).path
-    if (typeof given !== 'string' || !IMAGE_FILE.test(given)) return { deny: 'show_image takes the path of an image file (png, jpg, gif, webp, bmp, tiff, heic).' }
+    if (typeof given !== 'string' || !isShown(given)) return { deny: 'show_image takes the path of an image file (png, jpg, gif, webp, bmp, tiff, heic) or of a PDF.' }
     const path = await whole($, given)
     await remember($, e.tool_use_id, [{ path }])
     const picture = byKey.get(e.tool_use_id)?.at(-1)
